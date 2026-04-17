@@ -1,0 +1,75 @@
+﻿{
+  "source_site": "wayfair",
+  "job_prefix": "wayfair",
+  "category_name": "Accent Chairs",
+  "category_url": "https://www.wayfair.com/furniture/sb0/accent-chairs-c416225.html",
+  "max_pages": 1,
+  "browser": {
+    "headless": true,
+    "slow_mo_ms": 0,
+    "viewport_width": 1440,
+    "viewport_height": 2200,
+    "timeout_ms": 45000,
+    "navigation_timeout_ms": 60000,
+    "wait_for_cards_timeout_ms": 30000,
+    "wait_after_load_ms": 2500,
+    "scroll_steps": 5,
+    "scroll_pause_ms": 800,
+    "locale": "en-US",
+    "timezone_id": "America/New_York",
+    "user_agent": ""
+  },
+  "output": {
+    "runs_dir": "output",
+    "list_parse_dir": "list_parse",
+    "detail_parse_dir": "detail_parse",
+    "logs_dir": "logs",
+    "csv_dir": "csv",
+    "json_dir": "json",
+    "html_dir": "html",
+    "screenshots_dir": "screenshots",
+    "save_json": false,
+    "save_html": false,
+    "save_screenshot": false
+  },
+  "quality": {
+    "min_card_count": 8,
+    "min_core_field_fill_rate": 0.45,
+    "max_missing_product_name_ratio": 0.5,
+    "max_missing_product_url_ratio": 0.2
+  },
+  "risk": {
+    "stop_on_challenge": true,
+    "stop_on_empty_page": true,
+    "stop_on_low_quality": true,
+    "challenge_keywords": [
+      "captcha",
+      "px-captcha",
+      "verify you are human",
+      "are you a robot",
+      "access denied",
+      "security challenge",
+      "temporarily blocked",
+      "request unsuccessful",
+      "challenge",
+      "denied"
+    ]
+  },
+  "detail_test": {
+    "sample_size": 3,
+    "max_sample_size": 5,
+    "wait_after_load_ms": 2500,
+    "pause_between_samples_ms": 5000
+  },
+  "firecrawl": {
+    "enabled": false,
+    "api_url": "https://api.firecrawl.dev/v2",
+    "api_key": "",
+    "timeout_ms": 90000,
+    "wait_for_ms": 5000,
+    "only_main_content": false,
+    "max_age_ms": 0,
+    "store_in_cache": false,
+    "zero_data_retention": true
+  }
+}
