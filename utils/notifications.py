@@ -77,6 +77,12 @@ class FeishuJobNotifier:
             body_lines=lines,
         )
 
+    @staticmethod
+    def _progress_ratio_text(processed_count: int, total_count: int) -> str:
+        if total_count <= 0:
+            return "0.0%"
+        return f"{(processed_count / total_count) * 100:.1f}%"
+
     def send_success(
         self,
         *,
@@ -90,11 +96,12 @@ class FeishuJobNotifier:
     ) -> dict[str, object] | None:
         if self.config.success is None:
             return None
+        progress_ratio = self._progress_ratio_text(processed_count, total_count)
 
         lines = [
             f"**\u6267\u884c\u65f6\u95f4\uff1a** {_current_time_text()}",
             f"**\u8fd0\u884c\u6210\u529f\uff1a** {completion_text}",
-            f"**\u5904\u7406\u6761\u6570\uff1a** {processed_count} / {total_count}",
+            f"**\u5904\u7406\u6761\u6570\uff1a** {processed_count} / {total_count} ({progress_ratio})",
         ]
         if batch_error_count is not None or cumulative_error_count is not None:
             lines.append(f"**\u672c\u6279\u9519\u8bef\u6570\uff1a** {0 if batch_error_count is None else batch_error_count}")
@@ -126,10 +133,11 @@ class FeishuJobNotifier:
     ) -> dict[str, object] | None:
         if self.config.failure is None:
             return None
+        progress_ratio = self._progress_ratio_text(processed_count, total_count)
 
         lines = [
             f"**\u6267\u884c\u65f6\u95f4\uff1a** {_current_time_text()}",
-            f"**\u5904\u7406\u8fdb\u5ea6\uff1a** {processed_count} / {total_count}",
+            f"**\u5904\u7406\u8fdb\u5ea6\uff1a** {processed_count} / {total_count} ({progress_ratio})",
         ]
         if sku:
             lines.append(f"**\u5931\u8d25 SKU\uff1a** {sku}")
@@ -141,6 +149,35 @@ class FeishuJobNotifier:
             tag_text="\u8fd0\u884c\u5931\u8d25",
             tag_color="red",
             template="red",
+            body_lines=lines,
+        )
+
+    def send_warning(
+        self,
+        *,
+        exception_text: str,
+        processed_count: int,
+        total_count: int,
+        sku: str | None = None,
+    ) -> dict[str, object] | None:
+        if self.config.failure is None:
+            return None
+        progress_ratio = self._progress_ratio_text(processed_count, total_count)
+
+        lines = [
+            f"**\u6267\u884c\u65f6\u95f4\uff1a** {_current_time_text()}",
+            f"**\u5904\u7406\u8fdb\u5ea6\uff1a** {processed_count} / {total_count} ({progress_ratio})",
+        ]
+        if sku:
+            lines.append(f"**\u76f8\u5173 SKU\uff1a** {sku}")
+        lines.append(f"**\u63d0\u9192\u539f\u56e0\uff1a** {_truncate_text(exception_text, max_length=1500)}")
+
+        return self._send_card(
+            self.config.failure,
+            title=f"{self.job_name}-\u8fd0\u884c\u63d0\u9192",
+            tag_text="\u53ef\u7ee7\u7eed\u8fd0\u884c",
+            tag_color="yellow",
+            template="yellow",
             body_lines=lines,
         )
 

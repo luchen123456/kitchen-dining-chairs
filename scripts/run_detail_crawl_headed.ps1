@@ -4,8 +4,8 @@ param(
     [string]$NodeCache = "output\detail\review_node_cache.json",
     [string]$CurlFile = "txt\wayfair.txt",
     [string]$Proxy = "",
-    [string]$ChallengeRetryWaitsMinutes = "0",
-    [string]$ReviewRetryWaitsMinutes = "0",
+    [string]$ChallengeRetryWaitsMinutes = "",
+    [string]$ReviewRetryWaitsMinutes = "",
     [int]$MaxProducts = 0,
     [int]$ProductsPerBatch = 10,
     [int]$SlowMoMs = 250,
@@ -44,9 +44,7 @@ $arguments = @(
     "--batch-interval-minutes", "0",
     "--disable-notifications",
     "--slow-mo-ms", "$SlowMoMs",
-    "--detail-http-timeout-seconds", "30",
-    "--challenge-retry-waits-minutes", $ChallengeRetryWaitsMinutes,
-    "--review-retry-waits-minutes", $ReviewRetryWaitsMinutes
+    "--detail-http-timeout-seconds", "30"
 )
 
 if ($Headless) {
@@ -59,6 +57,14 @@ if ($env:FIRECRAWL_API_KEY) {
 
 if ($Proxy) {
     $arguments += @("--proxy", $Proxy)
+}
+
+if ($ChallengeRetryWaitsMinutes) {
+    $arguments += @("--challenge-retry-waits-minutes", $ChallengeRetryWaitsMinutes)
+}
+
+if ($ReviewRetryWaitsMinutes) {
+    $arguments += @("--review-retry-waits-minutes", $ReviewRetryWaitsMinutes)
 }
 
 & $pythonExe @arguments

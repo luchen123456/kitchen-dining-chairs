@@ -22,15 +22,20 @@ try:
 except ImportError:  # pragma: no cover
     PILImage = None
 
-DEFAULT_INPUT_PATH = Path("output/result/merged_result.csv")
-DEFAULT_OUTPUT_PATH = Path("output/analysis/accent_chair_market_analysis.xlsx")
-DEFAULT_TOP_N = 50
+DEFAULT_INPUT_PATH = Path("output/kitchen_dining_chairs_result.csv")
+DEFAULT_OUTPUT_PATH = Path("output/analysis/kitchen_dining_chairs_market_analysis.xlsx")
+DEFAULT_TOP_N = 150
 TOP_HOT_PRODUCTS_IMAGE_COLUMN = "产品缩略图"
 TOP_HOT_PRODUCTS_IMAGE_SIZE = (96, 96)
 TOP_HOT_PRODUCTS_IMAGE_COLUMN_WIDTH = 14
 
 PRICE_BAND_ORDER = ["0-199", "200-399", "400-599", "600+", "未知"]
 CHAIR_PATTERNS: list[tuple[str, list[str]]] = [
+    ("Parsons Chair", ["parsons chair", "parson chair"]),
+    ("Windsor Chair", ["windsor"]),
+    ("Ladder Back Chair", ["ladder back"]),
+    ("Cross Back Chair", ["cross back", "x back"]),
+    ("Slat Back Chair", ["slat back"]),
     ("Wingback Chair", ["wingback"]),
     ("Barrel Chair", ["barrel"]),
     ("Side Chair", ["side chair"]),
@@ -42,7 +47,7 @@ CHAIR_PATTERNS: list[tuple[str, list[str]]] = [
     ("Armless Chair", ["armless"]),
     ("Swivel Chair", ["swivel chair"]),
     ("Armchair", ["armchair", "arm chair"]),
-    ("Accent Chair", ["accent chair"]),
+    ("Dining Chair", ["dining chair", "kitchen chair"]),
 ]
 MATERIAL_PATTERNS: list[tuple[str, list[str]]] = [
     ("Top Grain Leather", ["top grain leather"]),
@@ -65,9 +70,9 @@ MATERIAL_PATTERNS: list[tuple[str, list[str]]] = [
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Build a multi-sheet market analysis workbook from merged_result.csv."
+        description="Build a multi-sheet market analysis workbook from the final kitchen dining chairs result CSV."
     )
-    parser.add_argument("--input", default=str(DEFAULT_INPUT_PATH), help="Input merged_result.csv path")
+    parser.add_argument("--input", default=str(DEFAULT_INPUT_PATH), help="Input result CSV path")
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT_PATH), help="Output XLSX path")
     parser.add_argument("--top-n", type=int, default=DEFAULT_TOP_N, help="How many hot products to include")
     return parser.parse_args()
@@ -90,6 +95,7 @@ def main() -> int:
     default_sheet = workbook.active
     workbook.remove(default_sheet)
 
+    _write_top_hot_products_sheet(workbook, _top_hot_products_sheet_name(args.top_n), top_hot_products)
     overview_sheet = workbook.create_sheet("市场总览表")
     current_row = 1
     for title, section_df in sections:
@@ -100,7 +106,6 @@ def main() -> int:
     _write_table_sheet(workbook, "价格带汇总表", price_band_summary)
     _write_table_sheet(workbook, "椅型×材质交叉表", chair_material_matrix)
     _write_table_sheet(workbook, "品牌竞争表", brand_competition)
-    _write_top_hot_products_sheet(workbook, "热卖款画像表TOP50", top_hot_products)
 
     workbook.save(output_path)
     print(f"Wrote market analysis workbook to {output_path}")
@@ -121,7 +126,19 @@ def _load_dataset(path: Path) -> pd.DataFrame:
     for column in numeric_columns:
         df[column] = _to_numeric_series(df.get(column))
 
-    for column in ("brand", "chair_design", "upholstery_material", "frame_material", "product_name", "variant_summary", "review_summary", "product_url", "arms_included"):
+    for column in (
+        "brand",
+        "chair_design",
+        "upholstery_material",
+        "frame_material",
+        "product_name",
+        "variant_summary",
+        "review_summary",
+        "product_url",
+        "arms_included",
+        "main_image_local_path",
+        "product_description",
+    ):
         df[column] = df.get(column, "").fillna("").astype(str).str.strip()
 
     df["is_sponsored_flag"] = _to_bool_series(df.get("is_sponsored"))
@@ -402,6 +419,10 @@ def _write_top_hot_products_sheet(workbook: Workbook, sheet_name: str, dataframe
 
     _style_sheet(worksheet, filter_rows=[1])
     worksheet.column_dimensions[get_column_letter(image_column_index)].width = TOP_HOT_PRODUCTS_IMAGE_COLUMN_WIDTH
+
+
+def _top_hot_products_sheet_name(top_n: int) -> str:
+    return f"热卖款画像表TOP{int(top_n)}"
 
 
 def _write_titled_dataframe(worksheet, title: str, dataframe: pd.DataFrame, start_row: int) -> int:

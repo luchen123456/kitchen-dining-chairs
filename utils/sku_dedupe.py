@@ -156,6 +156,7 @@ def _compact_merged_row(
             row,
             ("appeared_as_sponsored", "is_sponsored", "list_is_sponsored"),
         )
+    _normalize_review_count_fields(compact_row, row)
     return compact_row
 
 
@@ -170,16 +171,109 @@ def _pick_first_populated_value(row: dict[str, Any], candidate_fields: Sequence[
 def _fill_variant_attributes(source_row: dict[str, Any], compact_row: dict[str, Any]) -> None:
     variant_info = _pick_first_populated_value(source_row, ("variant_info", "detail_variant_info"))
     material = _pick_first_populated_value(source_row, ("material", "detail_material"))
+    product_name = _pick_first_populated_value(source_row, ("product_name", "detail_product_name"))
+    chair_design_candidates = [str(product_name or "")]
+    arms_candidates = [str(product_name or ""), str(variant_info or ""), str(material or "")]
 
     if not compact_row.get("chair_design"):
-        compact_row["chair_design"] = _extract_pipe_labeled_value(variant_info, "Chair Design")
+        compact_row["chair_design"] = (
+            _extract_pipe_labeled_value(variant_info, "Chair Design")
+            or _infer_chair_design_from_texts(chair_design_candidates)
+        )
     if not compact_row.get("arms_included"):
-        compact_row["arms_included"] = _extract_pipe_labeled_value(variant_info, "Arms Included")
+        compact_row["arms_included"] = (
+            _extract_pipe_labeled_value(variant_info, "Arms Included")
+            or _infer_arms_included_from_texts(arms_candidates)
+        )
     if not compact_row.get("upholstery_material"):
         compact_row["upholstery_material"] = (
             _extract_pipe_labeled_value(variant_info, "Upholstery Material")
             or _extract_pipe_labeled_value(material, "Upholstery Material")
         )
+    if not compact_row.get("frame_material"):
+        compact_row["frame_material"] = (
+            _extract_pipe_labeled_value(variant_info, "Frame Material")
+            or _extract_pipe_labeled_value(material, "Frame Material")
+            or _extract_pipe_labeled_value(material, "Chair Frame Material")
+        )
+    if not compact_row.get("leg_color_finish"):
+        compact_row["leg_color_finish"] = (
+            _extract_pipe_labeled_value(variant_info, "Leg Color / Finish")
+            or _extract_pipe_labeled_value(variant_info, "Leg Color")
+            or _extract_pipe_labeled_value(material, "Leg Color / Finish")
+            or _extract_pipe_labeled_value(material, "Leg Color")
+        )
+
+
+def _infer_chair_design_from_texts(text_candidates: Sequence[str]) -> str:
+    normalized = " | ".join(_normalize_text(value) for value in text_candidates if str(value).strip())
+    if not normalized:
+        return ""
+
+    keyword_groups: list[tuple[str, tuple[str, ...]]] = [
+        ("Parsons Chair", ("parsons chair", "parson chair")),
+        ("Windsor Chair", ("windsor",)),
+        ("Ladder Back Chair", ("ladder back",)),
+        ("Cross Back Chair", ("cross back", "x back")),
+        ("Slat Back Chair", ("slat back",)),
+        ("Barrel Chair", ("barrel",)),
+        ("Wingback Chair", ("wingback",)),
+        ("Swivel Chair", ("swivel chair", "swivel")),
+        ("Armchair", ("armchair", "arm chair")),
+        ("Side Chair", ("side chair",)),
+        ("Dining Chair", ("dining chair", "kitchen chair")),
+    ]
+    for label, keywords in keyword_groups:
+        if any(keyword in normalized for keyword in keywords):
+            return label
+    return ""
+
+
+def _infer_arms_included_from_texts(text_candidates: Sequence[str]) -> str:
+    normalized = " | ".join(_normalize_text(value) for value in text_candidates if str(value).strip())
+    if not normalized:
+        return ""
+
+    negative_keywords = ("armless", "without arms", "no arms", "side chair", "parsons chair", "parson chair")
+    if any(keyword in normalized for keyword in negative_keywords):
+        return "No"
+
+    positive_keywords = ("armchair", "arm chair", "with arms", "arms included: yes")
+    if any(keyword in normalized for keyword in positive_keywords):
+        return "Yes"
+
+    return ""
+
+
+def _normalize_review_count_fields(compact_row: dict[str, Any], source_row: dict[str, Any]) -> None:
+    api_total = _to_int_like(_pick_first_populated_value(source_row, ("recent_review_total_count_api",)))
+    recent_6m = _to_int_like(_pick_first_populated_value(source_row, ("recent_review_count_6m", "recent_6m_review_count")))
+    merged_total = _to_int_like(compact_row.get("total_review_count"))
+
+    preferred_total = api_total if api_total is not None else merged_total
+    if preferred_total is None and recent_6m is None:
+        return
+
+    if preferred_total is None:
+        preferred_total = recent_6m
+    elif recent_6m is not None and recent_6m > preferred_total:
+        preferred_total = recent_6m
+
+    if preferred_total is not None:
+        compact_row["total_review_count"] = str(preferred_total)
+    if recent_6m is not None:
+        compact_row["recent_6m_review_count"] = str(recent_6m)
+
+
+def _to_int_like(value: Any) -> int | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    text = text.replace(",", "")
+    try:
+        return int(float(text))
+    except ValueError:
+        return None
 
 
 def _extract_pipe_labeled_value(value: Any, label: str) -> str:

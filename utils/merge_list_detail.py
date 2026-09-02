@@ -55,6 +55,12 @@ def merge_list_detail(
 
         merged = dict(list_row)
         detail_row = detail_by_sku.get(key)
+        merged["sku"] = (
+            _normalize_sku((detail_row or {}).get("sku"))
+            or _normalize_sku(list_row.get("sku"))
+            or _extract_sku_from_url(list_row.get("product_url"))
+            or _extract_sku_from_url((detail_row or {}).get("product_url"))
+        )
         if detail_row:
             merged["merge_status"] = "matched"
             for detail_key, detail_value in detail_row.items():

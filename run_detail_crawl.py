@@ -146,12 +146,12 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--challenge-retry-waits-minutes",
-        default="2,10,30",
+        default="30",
         help="Comma-separated cooldowns for detail-page challenge retries",
     )
     parser.add_argument(
         "--review-retry-waits-minutes",
-        default="2,10,30",
+        default="30",
         help="Comma-separated cooldowns for review API 429/challenge retries",
     )
     parser.add_argument(
@@ -423,7 +423,7 @@ def main() -> int:
         if batch_error_rows > 0:
             _safe_notify(
                 "batch error summary",
-                lambda batch_index=batch_index, batch_results=batch_results, overall_completed=overall_completed: notifier.send_failure(
+                lambda batch_index=batch_index, batch_results=batch_results, overall_completed=overall_completed: notifier.send_warning(
                     exception_text=_build_batch_error_summary(
                         batch_index=batch_index,
                         batch_results=batch_results,

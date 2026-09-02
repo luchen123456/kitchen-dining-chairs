@@ -317,7 +317,8 @@ def fetch_review_page(
         timeout_seconds=timeout_seconds,
         proxy_url=proxy_url,
     )
-    raw_payload = json.loads(response_bytes.decode("utf-8"))
+    response_text = response_bytes.decode("utf-8", errors="replace")
+    raw_payload = _parse_review_response_json(response_text, request_url=template.url)
     connection = _extract_reviews_connection(raw_payload)
 
     return ReviewPage(
@@ -325,6 +326,55 @@ def fetch_review_page(
         total_count=_safe_int(connection.get("totalCount")),
         end_cursor=_clean_text(connection.get("pageInfo", {}).get("endCursor")),
     )
+
+
+def _parse_review_response_json(response_text: str, *, request_url: str) -> dict[str, Any]:
+    stripped = str(response_text or "").strip()
+    if not stripped:
+        raise RuntimeError(f"Empty response body when requesting {request_url}")
+
+    try:
+        payload = json.loads(stripped)
+    except json.JSONDecodeError as exc:
+        lower_text = stripped.lower()
+        snippet = _truncate_text(stripped.replace("\r", " ").replace("\n", " "), max_length=240)
+        if any(marker in lower_text for marker in _challenge_response_markers()):
+            raise RuntimeError(
+                f"Challenge-like non-JSON response when requesting {request_url}: {snippet}"
+            ) from exc
+        raise RuntimeError(
+            f"Non-JSON response when requesting {request_url}: {snippet}"
+        ) from exc
+
+    if not isinstance(payload, dict):
+        raise RuntimeError(
+            f"Unexpected JSON payload type when requesting {request_url}: {type(payload).__name__}"
+        )
+    return payload
+
+
+def _challenge_response_markers() -> tuple[str, ...]:
+    return (
+        "<html",
+        "<!doctype html",
+        "captcha",
+        "verify you are human",
+        "are you a robot",
+        "access denied",
+        "security challenge",
+        "temporarily blocked",
+        "request unsuccessful",
+        "challenge",
+        "denied",
+        "cf-chl",
+        "cloudflare",
+    )
+
+
+def _truncate_text(value: str, max_length: int) -> str:
+    if len(value) <= max_length:
+        return value
+    return f"{value[: max_length - 3]}..."
 
 
 def count_recent_reviews(

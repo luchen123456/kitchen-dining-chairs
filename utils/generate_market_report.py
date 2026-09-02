@@ -17,11 +17,12 @@ from typing import Any
 
 from utils import market_analysis
 
-DEFAULT_INPUT_PATH = Path("output/result/merged_result.csv")
-DEFAULT_ANALYSIS_XLSX_PATH = Path("output/analysis/accent_chair_market_analysis.xlsx")
-DEFAULT_REPORT_INPUT_PATH = Path("output/analysis/accent_chair_market_report_input.json")
-DEFAULT_REPORT_MD_PATH = Path("output/analysis/accent_chair_market_report.md")
-DEFAULT_REPORT_RAW_PATH = Path("output/analysis/accent_chair_market_report_response.json")
+DEFAULT_INPUT_PATH = Path("output/kitchen_dining_chairs_result.csv")
+DEFAULT_ANALYSIS_XLSX_PATH = Path("output/analysis/kitchen_dining_chairs_market_analysis.xlsx")
+DEFAULT_REPORT_INPUT_PATH = Path("output/analysis/kitchen_dining_chairs_market_report_input.json")
+DEFAULT_REPORT_MD_PATH = Path("output/analysis/kitchen_dining_chairs_market_report.md")
+DEFAULT_REPORT_RAW_PATH = Path("output/analysis/kitchen_dining_chairs_market_report_response.json")
+DEFAULT_TOP_N = 150
 DEFAULT_MODEL = "qwen-plus"
 DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 
@@ -60,7 +61,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Generate a JSON summary and LLM-written markdown market report."
     )
-    parser.add_argument("--input", default=str(DEFAULT_INPUT_PATH), help="Input merged_result.csv path")
+    parser.add_argument("--input", default=str(DEFAULT_INPUT_PATH), help="Input result CSV path")
     parser.add_argument(
         "--analysis-xlsx",
         default=str(DEFAULT_ANALYSIS_XLSX_PATH),
@@ -71,7 +72,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--raw-response", default=str(DEFAULT_REPORT_RAW_PATH), help="Output raw LLM response path")
     parser.add_argument("--model", default=DEFAULT_MODEL, help="DashScope model name")
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL, help="DashScope compatible endpoint")
-    parser.add_argument("--top-n", type=int, default=50, help="Top hot products to analyze")
+    parser.add_argument("--top-n", type=int, default=DEFAULT_TOP_N, help="Top hot products to analyze")
     parser.add_argument("--skip-llm", action="store_true", help="Only write the structured report input JSON")
     return parser.parse_args()
 
@@ -102,10 +103,10 @@ def main() -> int:
     if args.skip_llm:
         return 0
 
-    api_key = _load_dashscope_api_key()
     prompt = _build_prompt(summary)
 
     try:
+        api_key = _load_dashscope_api_key()
         response_payload = _call_dashscope_chat_completion(
             api_key=api_key,
             model=args.model,
@@ -162,7 +163,7 @@ def build_report_input(*, input_path: Path, analysis_xlsx_path: Path, top_n: int
                 "价格带汇总表",
                 "椅型×材质交叉表",
                 "品牌竞争表",
-                "热卖款画像表TOP50",
+                market_analysis._top_hot_products_sheet_name(top_n),
             ],
         },
         "data_quality": {
@@ -282,10 +283,10 @@ def _load_dashscope_api_key() -> str:
 def _build_prompt(summary: dict[str, Any]) -> str:
     summary_text = json.dumps(summary, ensure_ascii=False, indent=2)
     return (
-        "你是一名资深电商市场分析师，正在基于 Wayfair Accent Chair 类目数据撰写市场调研报告。\n"
+        "你是一名资深电商市场分析师，正在基于 Wayfair Kitchen & Dining Chairs 类目数据撰写市场调研报告。\n"
         "请严格基于我提供的 JSON 数据写中文 Markdown 报告，不要编造没有在数据中出现的事实。\n"
         "要求：\n"
-        "1. 报告标题为《Wayfair Accent Chair 市场调研报告》。\n"
+        "1. 报告标题为《Wayfair Kitchen & Dining Chairs 市场调研报告》。\n"
         "2. 必须包含这些章节：执行摘要、市场盘子、价格带分析、热卖款画像、品牌竞争格局、用户关注点 vs 商家卖点、广告位 vs 自然位、机会点与建议。\n"
         "3. 每个章节尽量引用明确数字或排序结果，不要只写空泛判断。\n"
         "4. 机会点至少给出 5 条，并说明依据。\n"
@@ -426,7 +427,7 @@ def _build_fallback_report(summary: dict[str, Any], error_text: str) -> str:
         return "\n".join(lines)
 
     return (
-        "# Wayfair Accent Chair 市场调研报告\n\n"
+        "# Wayfair Kitchen & Dining Chairs 市场调研报告\n\n"
         f"> 说明：本次百炼调用失败，以下为基于结构化结果自动生成的保底版报告。错误信息：`{error_text}`\n\n"
         "## 执行摘要\n"
         f"- 本次样本共覆盖 {meta['product_count']} 个商品、{meta['brand_count']} 个品牌。\n"

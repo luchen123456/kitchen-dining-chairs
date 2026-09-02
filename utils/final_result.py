@@ -120,11 +120,11 @@ def write_rows_xlsx(
 def build_final_result_rows(
     rows: Sequence[dict[str, Any]],
     images_dir: Path,
+    image_column_position: int = 1,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     normalized_rows = _normalize_source_rows(rows)
     final_rows: list[dict[str, Any]] = []
 
-    fieldnames = [FINAL_RESULT_IMAGE_FIELD]
     ordered_source_fields: list[str] = []
     seen_fields: set[str] = set()
 
@@ -141,7 +141,9 @@ def build_final_result_rows(
             final_row[field_name] = value
         final_rows.append(final_row)
 
-    fieldnames.extend(ordered_source_fields)
+    insert_at = max(0, min(max(1, int(image_column_position)) - 1, len(ordered_source_fields)))
+    fieldnames = list(ordered_source_fields)
+    fieldnames.insert(insert_at, FINAL_RESULT_IMAGE_FIELD)
     return final_rows, fieldnames
 
 
@@ -150,6 +152,7 @@ def download_main_images(
     images_dir: Path,
     timeout_seconds: int = 20,
     overwrite: bool = False,
+    progress_every: int = 25,
 ) -> dict[str, int]:
     images_dir.mkdir(parents=True, exist_ok=True)
     stats = {
@@ -159,25 +162,35 @@ def download_main_images(
         "failed": 0,
     }
 
-    for row in _normalize_source_rows(rows):
-        image_url = str(row.get("main_image_url") or "").strip()
-        if not image_url:
-            continue
+    normalized_rows = _normalize_source_rows(rows)
+    rows_with_images = [row for row in normalized_rows if str(row.get("main_image_url") or "").strip()]
+    total = len(rows_with_images)
 
+    for index, row in enumerate(rows_with_images, start=1):
+        image_url = str(row.get("main_image_url") or "").strip()
         destination = _build_image_destination(row, images_dir)
         if destination.exists() and not overwrite:
             stats["skipped"] += 1
-            continue
+        else:
+            stats["attempted"] += 1
+            destination.parent.mkdir(parents=True, exist_ok=True)
 
-        stats["attempted"] += 1
-        destination.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                payload = _download_image_bytes(image_url=image_url, timeout_seconds=timeout_seconds)
+                destination.write_bytes(payload)
+                stats["downloaded"] += 1
+            except (HTTPError, URLError, TimeoutError, OSError, http.client.IncompleteRead, ValueError):
+                stats["failed"] += 1
 
-        try:
-            payload = _download_image_bytes(image_url=image_url, timeout_seconds=timeout_seconds)
-            destination.write_bytes(payload)
-            stats["downloaded"] += 1
-        except (HTTPError, URLError, TimeoutError, OSError, http.client.IncompleteRead, ValueError):
-            stats["failed"] += 1
+        if total > 0 and (
+            index == total
+            or index == 1
+            or (progress_every > 0 and index % progress_every == 0)
+        ):
+            print(
+                f"[{index}/{total}] downloaded={stats['downloaded']} "
+                f"skipped={stats['skipped']} failed={stats['failed']}"
+            )
 
     return stats
 
@@ -308,7 +321,7 @@ def _normalize_source_rows(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any
     if not rows:
         return []
     first_row_keys = set(rows[0].keys())
-    if any(key.startswith("list_") or key.startswith("detail_") for key in first_row_keys):
+    if any(key.startswith("list_") for key in first_row_keys):
         normalized_rows, _ = deduplicate_rows_by_sku(rows)
         return normalized_rows
     return [dict(row) for row in rows]
@@ -354,7 +367,13 @@ def main() -> int:
         "--xlsx-image-mode",
         choices=("formula", "hyperlink", "embed", "thumbnail", "path"),
         default=DEFAULT_XLSX_IMAGE_MODE,
-        help="How the first XLSX column should render product images",
+        help="How the XLSX image column should render product images",
+    )
+    parser.add_argument(
+        "--image-column-position",
+        type=int,
+        default=1,
+        help="1-based position for the image column in CSV/XLSX output; use 2 to place thumbnails in the second column",
     )
     parser.add_argument(
         "--images-dir",
@@ -363,6 +382,12 @@ def main() -> int:
     parser.add_argument("--download-images", action="store_true", help="Download all main_image_url files")
     parser.add_argument("--overwrite-images", action="store_true", help="Re-download images that already exist")
     parser.add_argument("--timeout-seconds", type=int, default=20, help="Image download timeout in seconds")
+    parser.add_argument(
+        "--progress-every",
+        type=int,
+        default=25,
+        help="Print download progress every N images when --download-images is enabled; 0 disables interval updates",
+    )
     args = parser.parse_args()
 
     input_path = Path(args.input).expanduser().resolve()
@@ -390,6 +415,7 @@ def main() -> int:
             images_dir=images_dir,
             timeout_seconds=args.timeout_seconds,
             overwrite=args.overwrite_images,
+            progress_every=args.progress_every,
         )
         print(
             "Downloaded main images to "
@@ -397,7 +423,11 @@ def main() -> int:
             f"skipped={stats['skipped']}, failed={stats['failed']})"
         )
 
-    final_rows, fieldnames = build_final_result_rows(rows, images_dir)
+    final_rows, fieldnames = build_final_result_rows(
+        rows,
+        images_dir,
+        image_column_position=args.image_column_position,
+    )
     write_rows_csv(final_rows, fieldnames, output_path)
     write_rows_xlsx(final_rows, fieldnames, xlsx_output_path, image_render_mode=args.xlsx_image_mode)
 

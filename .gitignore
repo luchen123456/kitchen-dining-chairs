@@ -19,7 +19,7 @@ output/review/failed_*.csv
 output/review/html_node_fallback/
 output/*.bak.csv
 output/*.bak.xlsx
-output/analysis/feishu_wayfair_folder_token.json
+output/analysis/*folder_token.json
 ~$*.xlsx
 /merged_result*.xlsx
 txt/proxies.txt

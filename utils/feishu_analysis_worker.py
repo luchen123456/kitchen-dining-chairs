@@ -16,13 +16,13 @@ from pathlib import Path
 from typing import Any
 
 
-DEFAULT_INPUT_CSV = Path("output/result/merged_result.csv")
-DEFAULT_INPUT_XLSX = Path("output/result/merged_result.xlsx")
-DEFAULT_ANALYSIS_XLSX = Path("output/analysis/accent_chair_market_analysis.xlsx")
-DEFAULT_REPORT_MD = Path("output/analysis/accent_chair_market_report.md")
-DEFAULT_REPORT_INPUT_JSON = Path("output/analysis/accent_chair_market_report_input.json")
-DEFAULT_REPORT_RAW_JSON = Path("output/analysis/accent_chair_market_report_response.json")
-DEFAULT_FOLDER_CACHE = Path("output/analysis/feishu_wayfair_folder_token.json")
+DEFAULT_INPUT_CSV = Path("output/kitchen_dining_chairs_result.csv")
+DEFAULT_INPUT_XLSX = Path("output/kitchen_dining_chairs_result.xlsx")
+DEFAULT_ANALYSIS_XLSX = Path("output/analysis/kitchen_dining_chairs_market_analysis.xlsx")
+DEFAULT_REPORT_MD = Path("output/analysis/kitchen_dining_chairs_market_report.md")
+DEFAULT_REPORT_INPUT_JSON = Path("output/analysis/kitchen_dining_chairs_market_report_input.json")
+DEFAULT_REPORT_RAW_JSON = Path("output/analysis/kitchen_dining_chairs_market_report_response.json")
+DEFAULT_FOLDER_CACHE = Path("output/analysis/feishu_kitchen_dining_chairs_folder_token.json")
 
 DEFAULT_STATUS_FIELD = "分析状态"
 DEFAULT_PROGRESS_FIELD = "分析进程"
@@ -40,7 +40,7 @@ DEFAULT_FAILED_STATUS = "失败"
 
 DEFAULT_POLL_INTERVAL_SECONDS = 30
 DEFAULT_PAGE_SIZE = 100
-DEFAULT_SUBFOLDER_NAME = "wayfair"
+DEFAULT_SUBFOLDER_NAME = "kitchen-dining-chairs"
 DEFAULT_BASE_URL = "https://open.feishu.cn"
 
 JSON_HEADERS = {"Content-Type": "application/json; charset=utf-8"}
@@ -376,8 +376,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--folder-token", default=os.getenv("FEISHU_REPORT_FOLDER_TOKEN", ""), help="Feishu drive folder token")
     parser.add_argument("--subfolder-name", default=DEFAULT_SUBFOLDER_NAME, help="Subfolder name under the target folder")
     parser.add_argument("--folder-cache", default=str(DEFAULT_FOLDER_CACHE), help="Local cache file for the created subfolder token")
-    parser.add_argument("--input-csv", default=str(DEFAULT_INPUT_CSV), help="Source merged_result.csv path")
-    parser.add_argument("--input-xlsx", default=str(DEFAULT_INPUT_XLSX), help="Source merged_result.xlsx path")
+    parser.add_argument("--input-csv", default=str(DEFAULT_INPUT_CSV), help="Source result CSV path")
+    parser.add_argument("--input-xlsx", default=str(DEFAULT_INPUT_XLSX), help="Source result XLSX path")
     parser.add_argument("--analysis-xlsx", default=str(DEFAULT_ANALYSIS_XLSX), help="Generated analysis workbook path")
     parser.add_argument("--report-md", default=str(DEFAULT_REPORT_MD), help="Generated markdown report path")
     parser.add_argument("--report-input-json", default=str(DEFAULT_REPORT_INPUT_JSON), help="Generated report input json path")
@@ -396,7 +396,8 @@ def build_config(args: argparse.Namespace) -> RuntimeConfig:
     app_secret = str(args.app_secret or "").strip()
     app_token = str(args.app_token or "").strip()
     table_id = str(args.table_id or "").strip()
-    folder_token = str(args.folder_token or "").strip()
+    folder_cache_path = Path(args.folder_cache).expanduser().resolve()
+    folder_token = str(args.folder_token or "").strip() or _load_folder_token_from_cache(folder_cache_path)
 
     missing = [
         label
@@ -419,7 +420,7 @@ def build_config(args: argparse.Namespace) -> RuntimeConfig:
         table_id=table_id,
         folder_token=folder_token,
         subfolder_name=str(args.subfolder_name or DEFAULT_SUBFOLDER_NAME).strip() or DEFAULT_SUBFOLDER_NAME,
-        folder_cache_path=Path(args.folder_cache).expanduser().resolve(),
+        folder_cache_path=folder_cache_path,
         input_csv=Path(args.input_csv).expanduser().resolve(),
         input_xlsx=Path(args.input_xlsx).expanduser().resolve(),
         analysis_xlsx=Path(args.analysis_xlsx).expanduser().resolve(),
@@ -645,17 +646,17 @@ class AnalysisWorker:
             "all_products": self._upload_single_file(
                 local_path=self.config.input_xlsx,
                 remote_folder_token=remote_folder_token,
-                remote_name=f"{prefix}_merged_result.xlsx",
+                remote_name=f"{prefix}_{self.config.input_xlsx.name}",
             ),
             "market_analysis": self._upload_single_file(
                 local_path=self.config.analysis_xlsx,
                 remote_folder_token=remote_folder_token,
-                remote_name=f"{prefix}_market_analysis.xlsx",
+                remote_name=f"{prefix}_{self.config.analysis_xlsx.name}",
             ),
             "ai_report": self._upload_single_file(
                 local_path=self.config.report_md,
                 remote_folder_token=remote_folder_token,
-                remote_name=f"{prefix}_ai_report.md",
+                remote_name=f"{prefix}_{self.config.report_md.name}",
             ),
         }
 
@@ -752,7 +753,15 @@ def _sanitize_filename(value: str) -> str:
     text = re.sub(r"[\\/:*?\"<>|]+", "_", str(value or "").strip())
     text = re.sub(r"\s+", "_", text)
     text = text.strip("._")
-    return text[:120] or "wayfair_task"
+    return text[:120] or "kitchen_dining_chairs_task"
+
+
+def _load_folder_token_from_cache(cache_path: Path) -> str:
+    try:
+        payload = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ""
+    return str(payload.get("folder_token") or "").strip()
 
 
 def _current_timestamp_millis() -> int:

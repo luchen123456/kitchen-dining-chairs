@@ -50,11 +50,11 @@ class DetailCrawlConfig:
     headless: bool = True
     challenge_wait_timeout_ms: int = 120_000
     challenge_poll_interval_ms: int = 1_000
-    challenge_retry_waits_ms: tuple[int, ...] = (120_000, 600_000, 1_800_000)
+    challenge_retry_waits_ms: tuple[int, ...] = (1_800_000,)
     review_batch_size: int = 10
     detail_http_timeout_seconds: int = 30
     review_timeout_seconds: int = 30
-    review_retry_waits_ms: tuple[int, ...] = (120_000, 600_000, 1_800_000)
+    review_retry_waits_ms: tuple[int, ...] = (1_800_000,)
     review_page_interval_range_ms: tuple[int, int] | None = None
 
 
@@ -215,6 +215,15 @@ def _extract_product_targets(deduped_rows: list[dict[str, Any]]) -> list[dict[st
                 "detail_id": _build_detail_id(row),
                 "product_url": url,
                 "sku": sku,
+                "list_product_name": str(row.get("product_name") or "").strip(),
+                "list_brand": str(row.get("brand") or "").strip(),
+                "list_current_price": str(row.get("current_price") or "").strip(),
+                "list_original_price": str(row.get("original_price") or "").strip(),
+                "list_discount_text": str(row.get("discount_text") or "").strip(),
+                "list_rating_value": str(row.get("rating_value") or "").strip(),
+                "list_review_count": str(row.get("review_count") or "").strip(),
+                "list_main_image_url": str(row.get("main_image_url") or "").strip(),
+                "list_variant_summary": str(row.get("variant_summary") or "").strip(),
             }
         )
     return targets
@@ -257,6 +266,26 @@ def _detail_bundle_to_dict(detail_bundle: Any) -> dict[str, Any]:
     return result
 
 
+def _apply_list_row_detail_fallbacks(result: dict[str, Any], target: dict[str, str]) -> None:
+    field_pairs = (
+        ("detail_product_name", "list_product_name"),
+        ("detail_brand", "list_brand"),
+        ("detail_current_price", "list_current_price"),
+        ("detail_original_price", "list_original_price"),
+        ("detail_discount_text", "list_discount_text"),
+        ("detail_rating_value", "list_rating_value"),
+        ("detail_review_count", "list_review_count"),
+        ("detail_main_image_url", "list_main_image_url"),
+        ("detail_variant_info", "list_variant_summary"),
+    )
+    for detail_key, list_key in field_pairs:
+        if str(result.get(detail_key) or "").strip():
+            continue
+        fallback_value = str(target.get(list_key) or "").strip()
+        if fallback_value:
+            result[detail_key] = fallback_value
+
+
 def _build_cache_key(product_url: str, sku: str) -> str:
     normalized_sku = str(sku or "").strip().upper()
     if normalized_sku:
@@ -289,6 +318,21 @@ def _is_challenge_like_error(error_text: str) -> bool:
         "temporarily blocked",
         "captcha",
         "challenge",
+        "empty response body",
+        "non-json response",
+        "failed to resolve review node id",
+        "review node id",
+    )
+    return any(marker in lowered for marker in markers)
+
+
+def _is_closed_page_error(error: Exception) -> bool:
+    lowered = str(error or "").lower()
+    markers = (
+        "target page, context or browser has been closed",
+        "page has been closed",
+        "browser has been closed",
+        "context closed",
     )
     return any(marker in lowered for marker in markers)
 
@@ -446,8 +490,31 @@ async def _try_playwright_then_firecrawl(
                 challenge_retry_count,
                 len(crawl_config.challenge_retry_waits_ms),
             )
+            await reset_browser_page()
             await asyncio.sleep(wait_ms / 1000)
         except Exception as playwright_exc:
+            if (
+                _is_closed_page_error(playwright_exc)
+                and challenge_retry_count < len(crawl_config.challenge_retry_waits_ms)
+            ):
+                wait_ms = max(0, int(crawl_config.challenge_retry_waits_ms[challenge_retry_count]))
+                challenge_retry_count += 1
+                wait_text = _format_wait_duration_ms(wait_ms)
+                print(
+                    f"  !! browser page closed during challenge handling: {playwright_exc}; "
+                    f"waiting {wait_text} before retry {challenge_retry_count}/{len(crawl_config.challenge_retry_waits_ms)}"
+                )
+                logger.warning(
+                    "Browser page closed for %s; waiting %s before retry %s/%s: %s",
+                    product_url,
+                    wait_text,
+                    challenge_retry_count,
+                    len(crawl_config.challenge_retry_waits_ms),
+                    playwright_exc,
+                )
+                await reset_browser_page()
+                await asyncio.sleep(wait_ms / 1000)
+                continue
             if firecrawl_enabled:
                 print(f"  -> Playwright unavailable; trying Firecrawl fallback: {playwright_exc}")
                 try:
@@ -491,13 +558,26 @@ async def _ensure_page_not_challenge(
         last_error: ChallengeDetected = exc
 
         while time.monotonic() < deadline:
-            await page.wait_for_timeout(max(250, poll_interval_ms))
+            try:
+                await page.wait_for_timeout(max(250, poll_interval_ms))
+            except Exception as wait_exc:
+                if _is_closed_page_error(wait_exc):
+                    raise ChallengeDetected(
+                        "Challenge verification page was closed before the block cleared"
+                    ) from wait_exc
+                raise
             try:
                 await assert_page_not_challenge(page, risk_config)
                 print("  → 反爬验证已通过，继续抓取")
                 return
             except ChallengeDetected as retry_exc:
                 last_error = retry_exc
+            except Exception as retry_check_exc:
+                if _is_closed_page_error(retry_check_exc):
+                    raise ChallengeDetected(
+                        "Challenge verification page was closed before the block cleared"
+                    ) from retry_check_exc
+                raise
 
         raise last_error
 
@@ -540,11 +620,24 @@ async def crawl_all_details_async(
     context = None
     page = None
 
+    async def reset_browser_page() -> None:
+        nonlocal playwright, session, context, page
+        await close_browser_session(session, logger)
+        playwright = None
+        session = None
+        context = None
+        page = None
+
     # 注入 cookies
     async def ensure_browser_page() -> Any:
         nonlocal playwright, session, context, page
         if page is not None:
-            return page
+            try:
+                if not page.is_closed():
+                    return page
+            except Exception:
+                pass
+            await reset_browser_page()
 
         playwright = await async_playwright().start()
         session = await create_browser_context(playwright, browser_config, logger, proxy_url=proxy_url)
@@ -770,8 +863,9 @@ async def crawl_all_details_async(
                     result["detail_fallback_error"] = detail_fallback_error
                 result["detail_error"] = str(e)
                 print(f"  !! 反爬检测: {e}")
+                _apply_list_row_detail_fallbacks(result, target)
                 detail_results.append(result)
-                break
+                continue
             except Exception as e:
                 result["detail_capture_source"] = detail_capture_source
                 if detail_fallback_error:
@@ -779,6 +873,7 @@ async def crawl_all_details_async(
                 result["detail_error"] = str(e)
                 print(f"  !! 详情页爬取失败: {e}")
 
+            _apply_list_row_detail_fallbacks(result, target)
             detail_results.append(result)
 
             # 产品间间隔
